@@ -1,182 +1,235 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  IGNITION_MS,
-  MIN_CASHOUT,
-  RISKS,
-  RTP,
-  genCrashPoint,
-  multiplierAt,
-  winChance,
-  type Risk,
-} from "@/lib/crash";
 import { fmt } from "@/lib/format";
+import { gameApi } from "@/lib/game";
+import {
+  MIN_CASHOUT,
+  ROCKET_ID,
+  multiplierAt,
+  riskOrder,
+  rocketApi,
+  winChance,
+  type RocketReply,
+  type RocketRound,
+  type RocketSettings,
+} from "@/lib/games/rocket";
 import { sound } from "@/lib/sound";
 import { useGameStore } from "@/lib/store";
-import { Icon, type IconName } from "./Icons";
+import BetControls from "./game/BetControls";
+import DockButton from "./game/DockButton";
+import { Coin } from "./Icons";
 import RocketStage, { type Flight, type Phase } from "./RocketStage";
 import RoundList from "./RoundList";
 import Sheet from "./Sheet";
 
-const BET_STEPS = [10, 20, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
-const QUICK_BETS = [10, 50, 100, 500];
 const REPLAY_DELAY_MS = 1200;
+/** How often to ask the server whether the rocket has crashed. */
+const POLL_MS = 400;
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 const floor2 = (n: number) => Math.floor(n * 100 + 1e-6) / 100;
 
-interface ActiveRound {
-  bet: number;
-  crash: number;
-  /** Cash out automatically here: the player's target or the risk maximum. */
-  target: number;
-  pace: number;
-  /** Lift-off time, after the engines ignite */
-  start: number;
-}
-
+/**
+ * The server holds the crash point and settles every round. This component
+ * only animates: it draws the multiplier from the server's lift-off time and
+ * asks the server, a few times a second, whether the round has ended.
+ */
 export default function RocketCrashGame() {
-  const balance = useGameStore((s) => s.balance);
-  const rounds = useGameStore((s) => s.rounds);
-  const deduct = useGameStore((s) => s.deduct);
-  const settle = useGameStore((s) => s.settle);
+  const balance = useGameStore((s) => s.profile?.totalCoins ?? 0);
+  const setBalance = useGameStore((s) => s.setBalance);
 
+  const [settings, setSettings] = useState<RocketSettings | null>(null);
+  const [rounds, setRounds] = useState<RocketRound[]>([]);
+  const [loadError, setLoadError] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
   const [mult, setMult] = useState(1);
   const [bet, setBet] = useState(50);
-  const [risk, setRisk] = useState<Risk>("medium");
+  const [risk, setRisk] = useState("medium");
   const [autoOn, setAutoOn] = useState(false);
   const [autoAt, setAutoAt] = useState("2.00");
   const [payout, setPayout] = useState(0);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [coolingDown, setCoolingDown] = useState(false);
   const [sheet, setSheet] = useState<"auto" | "rounds" | "rules" | null>(null);
 
   const flight = useRef<Flight>({ phase: "idle", mult: 1, since: 0 });
-  const round = useRef<ActiveRound | null>(null);
+  const round = useRef<RocketRound | null>(null);
+  /** Server clock minus this browser's clock, in ms. */
+  const offset = useRef(0);
   const raf = useRef(0);
-  const leaving = useRef(false);
+  const poll = useRef<ReturnType<typeof setInterval>>();
   const timer = useRef<ReturnType<typeof setTimeout>>();
 
   const launching = phase === "launching";
   const flying = launching || phase === "flying";
+  const risks = settings?.config.risks ?? {};
+  const level = risks[risk];
 
-  /** End the active round; `cashout` is null when the rocket crashed. */
+  const stopFlight = useCallback(() => {
+    cancelAnimationFrame(raf.current);
+    clearInterval(poll.current);
+    sound.stopEngine();
+  }, []);
+
+  /** Show the server's verdict on a round that has ended. */
   const finish = useCallback(
-    (cashout: number | null) => {
-      const r = round.current;
-      if (!r) return;
+    (reply: RocketReply) => {
+      const r = reply.round;
+      setBalance(reply.balance);
+      if (r.status === "flying" || round.current?.id !== r.id) return;
       round.current = null;
-      cancelAnimationFrame(raf.current);
-      sound.stopEngine();
-      if (cashout !== null) sound.win();
-      else if (!leaving.current) sound.crash();
+      stopFlight();
 
-      const won = cashout === null ? 0 : floor2(r.bet * cashout);
-      const endMult = cashout ?? r.crash;
-      const endPhase: Phase = cashout === null ? "crashed" : "won";
-      settle({ bet: r.bet, crash: r.crash, cashout, payout: won });
-      flight.current = {
-        phase: endPhase,
-        mult: endMult,
-        since: performance.now(),
-      };
+      const won = r.status === "won";
+      if (won) sound.win();
+      else sound.crash();
+      const endMult = (won ? r.cashout_mult : r.crash_point) ?? 1;
+      const endPhase: Phase = won ? "won" : "crashed";
+      flight.current = { phase: endPhase, mult: endMult, since: performance.now() };
       setPhase(endPhase);
       setMult(endMult);
-      setPayout(won);
+      setPayout(r.payout);
+      setRounds((list) => [r, ...list].slice(0, 30));
+      setBusy(false);
       setCoolingDown(true);
       timer.current = setTimeout(() => setCoolingDown(false), REPLAY_DELAY_MS);
     },
-    [settle]
+    [setBalance, stopFlight]
   );
 
-  /** Advance to the current time. Returns the multiplier, or null if over. */
-  const advance = useCallback(() => {
+  const check = useCallback(async () => {
     const r = round.current;
-    if (!r) return null;
-    const seconds = (performance.now() - r.start) / 1000;
-    if (seconds < 0) return 1;
-    const m = multiplierAt(seconds, r.pace);
-    if (r.target <= r.crash && m >= r.target) {
-      finish(r.target);
-      return null;
+    if (!r) return;
+    try {
+      finish(await rocketApi.check(r.id));
+    } catch {
+      // A missed poll is fine; the next one will catch up.
     }
-    if (m >= r.crash) {
-      finish(null);
-      return null;
-    }
-    return m;
   }, [finish]);
+
+  /** Animate a round the server has started (or one resumed after a reload). */
+  const fly = useCallback(
+    (r: RocketRound) => {
+      round.current = r;
+      const liftOff = Date.parse(r.lift_off_at);
+      const target = Math.min(r.auto_cashout ?? r.max_mult, r.max_mult);
+      const startPhase: Phase = Date.now() + offset.current < liftOff ? "launching" : "flying";
+      flight.current = { phase: startPhase, mult: 1, since: performance.now() };
+      setPhase(startPhase);
+      setMult(1);
+
+      const loop = () => {
+        if (round.current?.id !== r.id) return;
+        const seconds = (Date.now() + offset.current - liftOff) / 1000;
+        // Never draw past the auto cash-out; the server pays out there.
+        const m = Math.min(multiplierAt(seconds, r.pace), target);
+        if (seconds >= 0 && flight.current.phase === "launching") {
+          flight.current = { phase: "flying", mult: m, since: performance.now() };
+          setPhase("flying");
+        }
+        flight.current.mult = m;
+        sound.engine(m);
+        setMult(m);
+        raf.current = requestAnimationFrame(loop);
+      };
+      raf.current = requestAnimationFrame(loop);
+      poll.current = setInterval(check, POLL_MS);
+    },
+    [check]
+  );
+
+  /** Measure the clock difference from a reply's server time. */
+  const sync = (sentAt: number, serverNow: string) => {
+    offset.current = Date.parse(serverNow) - (sentAt + Date.now()) / 2;
+  };
 
   useEffect(() => {
-    leaving.current = false;
+    let alive = true;
+    const sentAt = Date.now();
+    Promise.all([rocketApi.get(), gameApi.history(30)])
+      .then(([state, history]) => {
+        if (!alive) return;
+        sync(sentAt, state.server_now);
+        setSettings(state.game);
+        setBalance(state.balance);
+        setRounds(
+          history.rounds
+            .filter((r) => (r.game_id ?? ROCKET_ID) === ROCKET_ID)
+            .slice(0, 14) as RocketRound[]
+        );
+        const levels = riskOrder(state.game.config.risks);
+        setRisk((current) => (levels.includes(current) ? current : levels[0]));
+        setBet((b) => Math.min(Math.max(b, state.game.min_bet), state.game.max_bet));
+        if (state.round) fly(state.round); // a flight from before a reload
+      })
+      .catch((e) => alive && setLoadError(e.message));
     return () => {
-      // Leaving mid-flight forfeits the stake, so record it as a loss.
-      leaving.current = true;
-      finish(null);
+      // The round carries on at the server; it resumes on the next visit.
+      alive = false;
+      round.current = null;
+      stopFlight();
       clearTimeout(timer.current);
     };
-  }, [finish]);
+  }, [fly, setBalance, stopFlight]);
 
-  function play() {
-    if (round.current || coolingDown) return;
-    const target = autoOn ? floor2(Number(autoAt)) : Infinity;
-    if (!Number.isFinite(bet) || bet < 1) {
-      return setError("Enter a bet of at least 1 coin.");
+  async function play() {
+    if (!settings || round.current || coolingDown || busy) return;
+    const auto = autoOn ? floor2(Number(autoAt)) : null;
+    if (!Number.isFinite(bet) || bet < settings.min_bet || bet > settings.max_bet) {
+      return setError(`Bet between ${fmt(settings.min_bet)} and ${fmt(settings.max_bet)} coins.`);
     }
     if (bet > balance) return setError("Not enough coins for this bet.");
-    if (!(target >= MIN_CASHOUT)) {
+    if (auto !== null && !(auto >= MIN_CASHOUT)) {
       return setError(`Auto cash out must be at least ${MIN_CASHOUT}x.`);
     }
 
     setError("");
-    deduct(bet);
-    const { pace, max } = RISKS[risk];
-    const now = performance.now();
-    const start = now + IGNITION_MS;
-    round.current = {
-      bet,
-      crash: genCrashPoint(),
-      target: Math.min(target, max),
-      pace,
-      start,
-    };
-    flight.current = { phase: "launching", mult: 1, since: now };
-    setPhase("launching");
-    setMult(1);
-
-    const loop = () => {
-      const m = advance();
-      if (m === null) return;
-      if (flight.current.phase === "launching" && performance.now() >= start) {
-        flight.current = { phase: "flying", mult: m, since: start };
-        setPhase("flying");
-      }
-      flight.current.mult = m;
-      sound.engine(m);
-      setMult(m);
-      raf.current = requestAnimationFrame(loop);
-    };
-    raf.current = requestAnimationFrame(loop);
+    setBusy(true);
+    const sentAt = Date.now();
+    try {
+      const reply = await rocketApi.start(bet, risk, auto);
+      sync(sentAt, reply.server_now);
+      setBalance(reply.balance);
+      setBusy(false);
+      fly(reply.round);
+    } catch (e) {
+      setBusy(false);
+      setError((e as Error).message);
+    }
   }
 
-  function cashOut() {
-    const m = advance();
-    if (m !== null && floor2(m) >= MIN_CASHOUT) finish(floor2(m));
+  async function cashOut() {
+    const r = round.current;
+    if (!r || busy) return;
+    setBusy(true);
+    try {
+      finish(await rocketApi.cashout(r.id));
+    } catch (e) {
+      setBusy(false);
+      setError((e as Error).message);
+    }
   }
 
-  function stepBet(dir: 1 | -1) {
-    const next =
-      dir === 1
-        ? BET_STEPS.find((s) => s > bet)
-        : [...BET_STEPS].reverse().find((s) => s < bet);
-    if (next) setBet(next);
-  }
-
-  const canCashOut = flying && floor2(mult) >= MIN_CASHOUT;
+  const canCashOut = phase === "flying" && floor2(mult) >= MIN_CASHOUT && !busy;
+  const closed = settings !== null && !settings.is_enabled;
+  const edge = settings?.house_edge ?? 0;
 
   // The details panel describes the auto cash-out target, or 2x when it is off.
-  const goal = autoOn ? Math.min(floor2(Number(autoAt)), RISKS[risk].max) : 2;
+  const goal = autoOn
+    ? Math.min(floor2(Number(autoAt)) || 2, level?.max ?? Infinity)
+    : 2;
+
+  if (loadError) {
+    return (
+      <main className="mx-auto max-w-md px-4 py-16 text-center">
+        <p className="text-[#ff97a2]">{loadError}</p>
+        <button type="button" className="btn-secondary mt-6" onClick={() => location.reload()}>
+          Try again
+        </button>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-6xl px-3 pb-6 md:px-4">
@@ -196,12 +249,12 @@ export default function RocketCrashGame() {
               <span
                 key={r.id}
                 className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold tabular-nums ${
-                  r.cashout === null
+                  r.status === "lost"
                     ? "border-loss/40 bg-loss/15 text-[#ff97a2]"
                     : "border-win/40 bg-win/15 text-win"
                 }`}
               >
-                {r.crash.toFixed(2)}x
+                {r.crash_point?.toFixed(2)}x
               </span>
             ))}
           </div>
@@ -242,8 +295,8 @@ export default function RocketCrashGame() {
                 <p className="text-sm font-medium md:text-lg">Crashed</p>
               )}
               {phase === "won" && (
-                <p className="text-sm font-medium md:text-lg">
-                  Paid out {fmt(payout)}
+                <p className="flex items-center justify-center gap-1.5 text-sm font-medium md:text-lg">
+                  Paid out <Coin className="h-4 w-4 md:h-5 md:w-5" /> {fmt(payout)}
                 </p>
               )}
             </div>
@@ -256,7 +309,7 @@ export default function RocketCrashGame() {
             aria-label="Risk level"
             className="grid shrink-0 grid-cols-3 gap-1.5 rounded-xl border border-white/15 bg-black/35 p-1.5"
           >
-            {(Object.keys(RISKS) as Risk[]).map((key) => (
+            {riskOrder(risks).map((key) => (
               <button
                 key={key}
                 type="button"
@@ -269,69 +322,32 @@ export default function RocketCrashGame() {
                     : "border-[#4a71bd] bg-gradient-to-b from-[#274c90] to-[#162f60] text-[#dfe9fc] hover:brightness-125 disabled:opacity-50"
                 }`}
               >
-                {RISKS[key].label}
+                {risks[key].label}
               </button>
             ))}
           </div>
 
-          <div className="grid shrink-0 grid-cols-[72px_1fr_72px] overflow-hidden rounded-xl border border-white/40 bg-black/45">
-            <button
-              type="button"
-              aria-label="Decrease bet"
-              disabled={flying || bet <= BET_STEPS[0]}
-              onClick={() => stepBet(-1)}
-              className="h-12 bg-gradient-to-b from-[#274c90] to-[#162f60] text-2xl font-bold hover:brightness-125 disabled:opacity-50"
-            >
-              −
-            </button>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              aria-label="Bet amount"
-              value={bet || ""}
-              disabled={flying}
-              onChange={(e) => setBet(Math.floor(Number(e.target.value)))}
-              className="min-w-0 bg-transparent text-center text-xl font-bold outline-none"
-            />
-            <button
-              type="button"
-              aria-label="Increase bet"
-              disabled={flying || bet >= BET_STEPS[BET_STEPS.length - 1]}
-              onClick={() => stepBet(1)}
-              className="h-12 bg-gradient-to-b from-[#27930f] to-[#166105] text-2xl font-bold hover:brightness-125 disabled:opacity-50"
-            >
-              +
-            </button>
-          </div>
-
-          <div className="hidden shrink-0 grid-cols-4 gap-2 md:grid">
-            {QUICK_BETS.map((amount) => (
-              <button
-                key={amount}
-                type="button"
-                disabled={flying || amount > balance}
-                onClick={() => setBet(amount)}
-                className={`rounded-lg border py-1.5 text-sm font-semibold tabular-nums transition-colors disabled:opacity-40 ${
-                  bet === amount
-                    ? "border-gold bg-gold/15 text-gold"
-                    : "border-white/15 bg-white/10 hover:bg-white/20"
-                }`}
-              >
-                {amount}
-              </button>
-            ))}
-          </div>
+          <BetControls
+            bet={bet}
+            onChange={setBet}
+            min={settings?.min_bet ?? 1}
+            max={settings?.max_bet ?? 0}
+            balance={balance}
+            disabled={flying}
+          />
 
           <dl className="hidden divide-y divide-white/10 text-sm md:block">
             {[
-              ["Top multiplier", `${RISKS[risk].max}x`],
-              [`Chance of ${goal}x`, pct(winChance(goal))],
-              [`Payout at ${goal}x`, fmt(floor2((bet || 0) * goal))],
-            ].map(([label, value]) => (
-              <div key={label} className="flex justify-between py-2">
+              ["Top multiplier", `${fmt(level?.max ?? 0)}x`, false],
+              [`Chance of ${goal}x`, pct(winChance(goal, edge)), false],
+              [`Payout at ${goal}x`, fmt(floor2((bet || 0) * goal)), true],
+            ].map(([label, value, coin]) => (
+              <div key={String(label)} className="flex justify-between py-2">
                 <dt className="text-muted">{label}</dt>
-                <dd className="font-semibold tabular-nums">{value}</dd>
+                <dd className="flex items-center gap-1 font-semibold tabular-nums">
+                  {coin && <Coin className="h-3.5 w-3.5" />}
+                  {value}
+                </dd>
               </div>
             ))}
           </dl>
@@ -353,7 +369,7 @@ export default function RocketCrashGame() {
               <button
                 type="button"
                 onClick={flying ? cashOut : play}
-                disabled={flying ? !canCashOut : coolingDown}
+                disabled={flying ? !canCashOut : coolingDown || busy || closed || !settings}
                 className="group absolute left-1/2 top-1/2 h-[116px] w-[116px] -translate-x-1/2 -translate-y-[58%]"
               >
                 {!coolingDown && (
@@ -376,12 +392,15 @@ export default function RocketCrashGame() {
                   ) : flying ? (
                     <>
                       <span className="block text-[13px]">CASH OUT</span>
-                      <span className="block text-sm tabular-nums">
+                      <span className="flex items-center justify-center gap-1 text-sm tabular-nums">
+                        <Coin className="h-3.5 w-3.5" />
                         {fmt(floor2(bet * floor2(mult)))}
                       </span>
                     </>
                   ) : (
-                    <span className="text-xl">PLAY</span>
+                    <span className={closed ? "text-base" : "text-xl"}>
+                      {closed ? "CLOSED" : "PLAY"}
+                    </span>
                   )}
                 </span>
               </button>
@@ -389,7 +408,7 @@ export default function RocketCrashGame() {
             <DockButton
               text="2×"
               label="Double"
-              disabled={flying || bet < 1 || bet * 2 > balance}
+              disabled={flying || bet < 1 || bet * 2 > balance || bet * 2 > (settings?.max_bet ?? 0)}
               onClick={() => setBet(bet * 2)}
             />
             <DockButton
@@ -411,7 +430,7 @@ export default function RocketCrashGame() {
       <div className="grid gap-4 md:grid-cols-2 md:items-start">
         <section className="card p-5">
           <h2 className="mb-3 font-semibold">How to play</h2>
-          <Rules />
+          {settings && <Rules settings={settings} />}
         </section>
         <section className="card p-5">
           <h2 className="font-semibold">Your rounds</h2>
@@ -468,68 +487,41 @@ export default function RocketCrashGame() {
       )}
       {sheet === "rules" && (
         <Sheet title="How to play" onClose={() => setSheet(null)}>
-          <Rules />
+          {settings && <Rules settings={settings} />}
         </Sheet>
       )}
     </main>
   );
 }
 
-function DockButton({
-  icon,
-  text,
-  label,
-  active = false,
-  disabled,
-  onClick,
-}: {
-  icon?: IconName;
-  text?: string;
-  label: string;
-  active?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium disabled:opacity-40 ${
-        active ? "text-gold" : "text-[#e4d8fa]"
-      }`}
-    >
-      {icon ? (
-        <Icon name={icon} className="h-6 w-6" />
-      ) : (
-        <span className="text-lg font-bold leading-6">{text}</span>
-      )}
-      {label}
-    </button>
-  );
-}
-
-function Rules() {
+function Rules({ settings }: { settings: RocketSettings }) {
+  const edge = settings.house_edge;
   return (
     <div className="space-y-3 text-sm leading-relaxed text-muted">
       <p>
         Set your bet and press Play. Cash out while the rocket is flying to win
         your bet times the multiplier. If it crashes first, you lose the bet.
+        Bets and winnings use your Qulaa Live coins.
       </p>
       <p>
         Risk sets the speed and the top multiplier:{" "}
-        {Object.values(RISKS)
-          .map((r) => `${r.label} ${r.max}x`)
+        {Object.values(settings.config.risks)
+          .map((r) => `${r.label} ${fmt(r.max)}x`)
           .join(", ")}
         . At the top, the game cashes out for you.
       </p>
       <p>
-        Chance of reaching 1.5x is {pct(winChance(1.5))}, 2x is{" "}
-        {pct(winChance(2))} and 10x is {pct(winChance(10))}. The game returns{" "}
-        {pct(RTP)} of all bets to players on average, so expect to lose coins
-        over time. Every round is random.
+        Chance of reaching 1.5x is {pct(winChance(1.5, edge))}, 2x is{" "}
+        {pct(winChance(2, edge))} and 10x is {pct(winChance(10, edge))}. The
+        game returns {pct(1 - edge)} of all bets to players on average, so
+        expect to lose coins over time. Every round is random and decided on
+        our server.
       </p>
-      <p>Leaving the page during a flight loses the bet.</p>
+      <p>
+        Bets from {fmt(settings.min_bet)} to {fmt(settings.max_bet)} coins. If
+        you leave during a flight, the round keeps going and any auto cash out
+        still pays.
+      </p>
     </div>
   );
 }

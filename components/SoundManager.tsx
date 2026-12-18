@@ -6,7 +6,7 @@ import { useGameStore } from "@/lib/store";
 
 /** Keeps sound in step with sign-in, the mute setting and tab visibility. */
 export default function SoundManager() {
-  const on = useGameStore((s) => s.loggedIn && !s.muted);
+  const on = useGameStore((s) => s.profile !== null && !s.muted);
 
   useEffect(() => {
     const sync = () => sound.setEnabled(on && !document.hidden);

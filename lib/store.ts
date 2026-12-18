@@ -2,85 +2,84 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { DUMMY_USER, verifyCredentials } from "./auth";
+import { supabaseBrowser } from "./supabase/client";
 
-export interface Round {
-  id: number; // finish time, ms
-  bet: number;
-  crash: number;
-  cashout: number | null; // null = lost
-  payout: number;
+/** The signed-in player, from public.users. */
+export interface Profile {
+  id: string;
+  email: string | null;
+  displayName: string | null;
+  displayId: string | null;
+  photoUrl: string | null;
+  totalCoins: number;
 }
 
-export interface GameState {
-  loggedIn: boolean;
-  email: string;
-  playerId: string;
-  balance: number;
-  played: number;
-  wins: number;
-  losses: number;
-  rounds: Round[]; // newest first
+interface State {
+  profile: Profile | null;
+  /** Game admin (web panel); null until checked. */
+  isAdmin: boolean | null;
+  loading: boolean;
+  /** Only this is kept in the browser; everything else comes from Supabase. */
   muted: boolean;
 
-  login: (email: string, password: string) => boolean;
-  loginAsGuest: () => void;
-  logout: () => void;
+  loadProfile: () => Promise<Profile | null>;
+  setBalance: (coins: number) => void;
+  signOut: () => Promise<void>;
   toggleMuted: () => void;
-  deduct: (amount: number) => void;
-  settle: (round: Omit<Round, "id">) => void;
 }
 
-const MAX_ROUNDS = 30;
-const money = (n: number) => Math.round(n * 100) / 100;
-
-export const useGameStore = create<GameState>()(
+export const useGameStore = create<State>()(
   persist(
-    (set) => ({
-      loggedIn: false,
-      email: DUMMY_USER.email,
-      playerId: DUMMY_USER.playerId,
-      balance: DUMMY_USER.initialBalance,
-      played: 0,
-      wins: 0,
-      losses: 0,
-      rounds: [],
+    (set, get) => ({
+      profile: null,
+      isAdmin: null,
+      loading: true,
       muted: false,
 
-      login: (email, password) => {
-        if (!verifyCredentials(email, password)) return false;
-        set({ loggedIn: true, email: DUMMY_USER.email });
-        return true;
+      loadProfile: async () => {
+        const supabase = supabaseBrowser();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) {
+          set({ profile: null, isAdmin: false, loading: false });
+          return null;
+        }
+        const [{ data }, admin] = await Promise.all([
+          supabase
+            .from("users")
+            .select('id, email, displayName, displayId, photoUrl, totalCoins')
+            .eq("id", user.id)
+            .single(),
+          supabase.rpc("game_is_admin"),
+        ]);
+        const profile: Profile = {
+          id: user.id,
+          email: data?.email ?? user.email ?? null,
+          displayName: data?.displayName ?? null,
+          displayId: data?.displayId ?? null,
+          photoUrl: data?.photoUrl ?? null,
+          totalCoins: Number(data?.totalCoins ?? 0),
+        };
+        set({ profile, isAdmin: admin.data === true, loading: false });
+        return profile;
       },
 
-      loginAsGuest: () => set({ loggedIn: true, email: DUMMY_USER.email }),
+      setBalance: (coins) => {
+        const profile = get().profile;
+        if (profile) set({ profile: { ...profile, totalCoins: coins } });
+      },
 
-      logout: () => set({ loggedIn: false }),
+      signOut: async () => {
+        await supabaseBrowser().auth.signOut({ scope: "local" });
+        set({ profile: null, isAdmin: null });
+      },
 
       toggleMuted: () => set((s) => ({ muted: !s.muted })),
-
-      deduct: (amount) => set((s) => ({ balance: money(s.balance - amount) })),
-
-      settle: (round) =>
-        set((s) => ({
-          balance: money(s.balance + round.payout),
-          played: s.played + 1,
-          wins: s.wins + (round.cashout === null ? 0 : 1),
-          losses: s.losses + (round.cashout === null ? 1 : 0),
-          rounds: [{ ...round, id: Date.now() }, ...s.rounds].slice(
-            0,
-            MAX_ROUNDS
-          ),
-        })),
     }),
     {
-      // Key kept from the old brand so existing balances survive the rename.
-      name: "mybino-store-v1",
-      version: 1,
-      migrate: (old) => ({
-        ...(old as GameState),
-        playerId: DUMMY_USER.playerId,
-      }),
+      name: "qulaa-web",
+      partialize: (s) => ({ muted: s.muted }),
     }
   )
 );

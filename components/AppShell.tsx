@@ -8,9 +8,18 @@ import AuthGuard from "./AuthGuard";
 import Logo from "./Logo";
 import { Coin, Icon, type IconName } from "./Icons";
 
-const NAV: { href: string; label: string; icon: IconName }[] = [
+type NavItem = { href: string; label: string; icon: IconName };
+
+const PLAYER_NAV: NavItem[] = [
   { href: "/games", label: "Games", icon: "home" },
   { href: "/games/rocket", label: "Play", icon: "rocket" },
+  { href: "/profile", label: "Profile", icon: "user" },
+];
+
+/** Admins get their own panel: dashboard, game management and profile. */
+const ADMIN_NAV: NavItem[] = [
+  { href: "/admin", label: "Dashboard", icon: "chart" },
+  { href: "/admin/games", label: "Games", icon: "grid" },
   { href: "/profile", label: "Profile", icon: "user" },
 ];
 
@@ -26,7 +35,11 @@ export default function AppShell({
   hideTabs?: boolean;
 }) {
   const pathname = usePathname();
-  const balance = useGameStore((s) => s.balance);
+  const balance = useGameStore((s) => s.profile?.totalCoins ?? 0);
+  const isAdmin = useGameStore((s) => s.isAdmin);
+  // Hold the tabs back until we know which set to show, so they never flicker.
+  const nav = isAdmin === null ? [] : isAdmin ? ADMIN_NAV : PLAYER_NAV;
+  const home = isAdmin ? "/admin" : "/games";
   const muted = useGameStore((s) => s.muted);
   const toggleMuted = useGameStore((s) => s.toggleMuted);
 
@@ -37,8 +50,8 @@ export default function AppShell({
           {title && (
             <div className="flex items-center gap-1 md:hidden">
               <Link
-                href="/games"
-                aria-label="Back to games"
+                href={home}
+                aria-label="Back"
                 className="-ml-2 grid h-10 w-10 place-items-center"
               >
                 <Icon name="back" />
@@ -46,11 +59,11 @@ export default function AppShell({
               <span className="font-semibold">{title}</span>
             </div>
           )}
-          <Link href="/games" className={title ? "hidden md:block" : ""}>
+          <Link href={home} className={title ? "hidden md:block" : ""}>
             <Logo />
           </Link>
           <nav className="hidden gap-1 md:flex">
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <Link
                 key={n.href}
                 href={n.href}
@@ -91,8 +104,8 @@ export default function AppShell({
       {!hideTabs && (
         <>
           <div className="h-20 md:hidden" />
-          <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-white/10 bg-[#170b33]/80 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] md:hidden">
-            {NAV.map((n) => (
+          <nav className="fixed inset-x-0 bottom-0 z-40 grid auto-cols-fr grid-flow-col border-t border-white/10 bg-[#170b33]/80 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] md:hidden">
+            {nav.map((n) => (
               <Link
                 key={n.href}
                 href={n.href}

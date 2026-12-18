@@ -17,6 +17,16 @@ const STARS = Array.from({ length: 70 }, (_, i) => ({
   depth: 0.3 + ((i * 0.569) % 1) * 0.7,
   phase: i * 1.7,
 }));
+/** The Qulaa coin, loaded once on first use; null until it has loaded. */
+let coin: HTMLImageElement | null = null;
+function coinImage() {
+  if (!coin) {
+    coin = new Image();
+    coin.src = "/coin.png";
+  }
+  return coin.complete && coin.naturalWidth ? coin : null;
+}
+
 const FLOOR = 26;
 const GREEN = "#36c814";
 /** Seconds after a crash before the next rocket rolls onto the pad. */
@@ -39,7 +49,9 @@ function draw(
 ) {
   const rocketH = Math.min(150, Math.max(88, h * 0.27));
   const rocketW = rocketH * (80 / 110);
-  const age = (now - since) / 1000;
+  // The frame timestamp can be a few ms older than `since` (set with
+  // performance.now() mid-frame), so clamp: a negative age gives NaN radii.
+  const age = Math.max(0, (now - since) / 1000);
 
   const sky = ctx.createRadialGradient(w * 0.7, h * 0.3, 0, w * 0.7, h * 0.3, w);
   sky.addColorStop(0, "#3a1c78");
@@ -193,10 +205,16 @@ function draw(
       const cy =
         y - rocketH / 2 + Math.sin(a) * speed * age - 120 * age + 260 * age * age;
       const turn = Math.abs(Math.cos(age * 7 + i)); // spinning edge-on
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, 1 + 6 * turn, 7, 0, 0, Math.PI * 2);
-      ctx.fillStyle = i % 3 ? "#ffc83d" : "#ffe99c";
-      ctx.fill();
+      const img = coinImage();
+      if (img) {
+        const w = Math.max(2, 18 * turn);
+        ctx.drawImage(img, cx - w / 2, cy - 9, w, 18);
+      } else {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 1 + 6 * turn, 7, 0, 0, Math.PI * 2);
+        ctx.fillStyle = i % 3 ? "#ffc83d" : "#ffe99c";
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -289,9 +307,15 @@ export default function RocketStage({
         canvas.width = pw;
         canvas.height = ph;
       }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      draw(ctx, w, h, now, flight.current, rocket);
+      // Schedule first: one bad frame must never stop the animation.
       raf = requestAnimationFrame(loop);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      try {
+        draw(ctx, w, h, now, flight.current, rocket);
+      } catch (e) {
+        ctx.restore(); // draw may have thrown between save and restore
+        console.error("RocketStage frame skipped", e);
+      }
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);

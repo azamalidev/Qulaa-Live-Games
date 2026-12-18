@@ -1,5 +1,3 @@
-import type { SoonId } from "@/lib/games";
-
 const PATHS = {
   home: "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20.500c1-4 4.200-5.500 8-5.500s7 1.500 8 5.500",
@@ -8,6 +6,8 @@ const PATHS = {
   history: "M4 12a8 8 0 1 0 2.500-5.800L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2",
   target: "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v4M12 18v4M2 12h4M18 12h4",
   rules: "M6 3h9l4 4v14H6zM9.500 11h6M9.500 15h6",
+  chart: "M4 20h16M7 16v-5M12 16V6M17 16v-8",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   rocket: "M12 3c3 2.500 4.500 6 4.500 9.500L15 17H9l-1.500-4.500C7.500 9 9 5.500 12 3zM7.500 12L5 15v4l4-2M16.500 12l2.500 3v4l-4-2M12 11v-1M12 19.500V22",
   sound: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11",
   muted: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5",
@@ -40,24 +40,30 @@ export function Icon({
 
 export function Coin({ className = "h-4 w-4" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 20 20" className={`shrink-0 ${className}`} aria-hidden>
-      <circle cx="10" cy="10" r="9.500" fill="#d98e12" />
-      <circle cx="10" cy="10" r="7.500" fill="#ffc83d" />
-      <path
-        d="M13 7.500a4 4 0 1 0 0 5M11 11l3 3"
-        stroke="#a3660a"
-        strokeWidth="1.700"
-        strokeLinecap="round"
-        fill="none"
-      />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src="/coin.png"
+      alt=""
+      aria-hidden
+      draggable={false}
+      className={`inline-block shrink-0 select-none rounded-full drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] ${className}`}
+    />
   );
 }
 
-/** Artwork for games that are not released yet. */
-export function GameArt({ id, className }: { id: SoonId; className?: string }) {
+const DRAWN = ["roulette", "lion-tiger", "greedy-cat"];
+
+/** Drawn artwork for games without a picture; a plain token for new ones. */
+export function GameArt({ id, className }: { id: string; className?: string }) {
   return (
     <svg viewBox="0 0 64 64" className={className} aria-hidden>
+      {!DRAWN.includes(id) && (
+        <>
+          <circle cx="32" cy="32" r="26" fill="#ffc83d" />
+          <circle cx="32" cy="32" r="20" fill="none" stroke="#a3660a" strokeWidth="3" />
+          <path d="M26 24l14 8-14 8z" fill="#a3660a" />
+        </>
+      )}
       {id === "roulette" && (
         <>
           <circle cx="32" cy="32" r="28" fill="#ffc83d" />
