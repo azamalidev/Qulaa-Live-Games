@@ -14,6 +14,7 @@ import {
   type RocketRound,
   type RocketSettings,
 } from "@/lib/games/rocket";
+import { ALL_GAMES } from "@/lib/games/registry";
 import { sound } from "@/lib/sound";
 import { useGameStore } from "@/lib/store";
 import BetControls from "./game/BetControls";
@@ -24,6 +25,10 @@ import RoundList from "./RoundList";
 import Sheet from "./Sheet";
 
 const REPLAY_DELAY_MS = 1200;
+/** Time to read the result before a game that was turned off closes. */
+const RESULT_MS = 4000;
+/** How often to pick up an admin's changes while no rocket is flying. */
+const SETTINGS_MS = 15_000;
 /** How often to ask the server whether the rocket has crashed. */
 const POLL_MS = 400;
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
@@ -37,6 +42,10 @@ const floor2 = (n: number) => Math.floor(n * 100 + 1e-6) / 100;
 export default function RocketCrashGame() {
   const balance = useGameStore((s) => s.profile?.totalCoins ?? 0);
   const setBalance = useGameStore((s) => s.setBalance);
+  // An admin hid this game, or turned all games off, after it was opened.
+  const unavailable = useGameStore(
+    (s) => s.hiddenGames.includes(ROCKET_ID) || s.hiddenGames.includes(ALL_GAMES)
+  );
 
   const [settings, setSettings] = useState<RocketSettings | null>(null);
   const [rounds, setRounds] = useState<RocketRound[]>([]);
@@ -63,6 +72,19 @@ export default function RocketCrashGame() {
 
   const launching = phase === "launching";
   const flying = launching || phase === "flying";
+
+  // While a round runs, GameGate keeps this page open.
+  const setInRound = useGameStore((s) => s.setInRound);
+  const running = flying || busy;
+  useEffect(() => {
+    if (running) {
+      setInRound(true);
+      return;
+    }
+    const id = setTimeout(() => setInRound(false), RESULT_MS);
+    return () => clearTimeout(id);
+  }, [running, setInRound]);
+  useEffect(() => () => setInRound(false), [setInRound]);
   const risks = settings?.config.risks ?? {};
   const level = risks[risk];
 
@@ -160,7 +182,6 @@ export default function RocketCrashGame() {
         );
         const levels = riskOrder(state.game.config.risks);
         setRisk((current) => (levels.includes(current) ? current : levels[0]));
-        setBet((b) => Math.min(Math.max(b, state.game.min_bet), state.game.max_bet));
         if (state.round) fly(state.round); // a flight from before a reload
       })
       .catch((e) => alive && setLoadError(e.message));
@@ -172,6 +193,35 @@ export default function RocketCrashGame() {
       clearTimeout(timer.current);
     };
   }, [fly, setBalance, stopFlight]);
+
+  /** Show settings an admin changed since the page opened. The server already
+   *  applies them to every new round; this keeps the odds and limits on screen
+   *  true. A bet is only moved when its limits changed, never while typing. */
+  const refreshSettings = useCallback(async () => {
+    if (document.hidden || round.current) return;
+    try {
+      const { game } = await rocketApi.get();
+      setSettings(game);
+    } catch {
+      // Keep what we have; the next refresh will catch up.
+    }
+  }, []);
+
+  useEffect(() => {
+    const id = setInterval(refreshSettings, SETTINGS_MS);
+    document.addEventListener("visibilitychange", refreshSettings);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", refreshSettings);
+    };
+  }, [refreshSettings]);
+
+  const minBet = settings?.min_bet;
+  const maxBet = settings?.max_bet;
+  useEffect(() => {
+    if (minBet === undefined || maxBet === undefined) return;
+    setBet((b) => Math.min(Math.max(b, minBet), maxBet));
+  }, [minBet, maxBet]);
 
   async function play() {
     if (!settings || round.current || coolingDown || busy) return;
@@ -196,6 +246,7 @@ export default function RocketCrashGame() {
     } catch (e) {
       setBusy(false);
       setError((e as Error).message);
+      refreshSettings(); // perhaps the game just closed or its limits moved
     }
   }
 
@@ -212,7 +263,7 @@ export default function RocketCrashGame() {
   }
 
   const canCashOut = phase === "flying" && floor2(mult) >= MIN_CASHOUT && !busy;
-  const closed = settings !== null && !settings.is_enabled;
+  const closed = (settings !== null && !settings.is_enabled) || unavailable;
   const edge = settings?.house_edge ?? 0;
 
   // The details panel describes the auto cash-out target, or 2x when it is off.

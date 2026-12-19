@@ -14,5 +14,5 @@ export function generateStaticParams() {
 export default function Page({ params }: { params: { id: string } }) {
   const game = getGame(params.id);
   if (!game || game.id !== params.id || game.status !== "soon") notFound();
-  return <ComingSoon game={game} />;
+  return <ComingSoon id={game.id} />;
 }

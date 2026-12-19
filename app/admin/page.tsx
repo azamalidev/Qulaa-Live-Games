@@ -1,41 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import AdminFrame from "@/components/admin/AdminFrame";
 import { BarChart, CHART, Legend, LineChart, dayLabel } from "@/components/admin/Charts";
 import { LatestRounds, TopPlayers } from "@/components/admin/RoundsAndPlayers";
 import { Coin } from "@/components/Icons";
-import { adminApi, type Dashboard, type Overview, type Totals } from "@/lib/admin";
+import { adminApi, type Dashboard, type Totals } from "@/lib/admin";
 import { fmt } from "@/lib/format";
-import { useGameStore } from "@/lib/store";
+import { useAdminData } from "@/lib/useAdminData";
 
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 const profitOf = (t: { wagered: number; paid: number }) => t.wagered - t.paid;
 const signed = (n: number) => `${n < 0 ? "−" : ""}${fmt(Math.abs(n))}`;
 
+const loadAll = async (days: number) => {
+  const [dash, overview] = await Promise.all([adminApi.dashboard(days), adminApi.overview(days)]);
+  return { dash, overview };
+};
+
 /** Admin home: the whole games portal at a glance, with charts. */
 export default function AdminDashboard() {
-  const isAdmin = useGameStore((s) => s.isAdmin);
   const [days, setDays] = useState(7);
-  const [dash, setDash] = useState<Dashboard | null>(null);
-  const [overview, setOverview] = useState<Overview | null>(null);
-  const [error, setError] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      const [d, o] = await Promise.all([adminApi.dashboard(days), adminApi.overview(days)]);
-      setDash(d);
-      setOverview(o);
-      setError("");
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [days]);
-
-  useEffect(() => {
-    if (isAdmin) load();
-  }, [isAdmin, load]);
+  const { data, error, switching, updatedAt } = useAdminData(loadAll, days);
+  const dash = data?.dash;
+  const overview = data?.overview;
+  // dash.from is a date in this browser's time zone.
+  const start = dash ? new Date(`${dash.from}T00:00:00`) : null;
+  const recent = overview?.recent.filter((r) => !start || new Date(r.created_at) >= start);
 
   return (
     <AdminFrame
@@ -43,6 +35,8 @@ export default function AdminDashboard() {
       subtitle="The games portal at a glance. Coins here are the same coins as in the app."
       days={days}
       onDays={setDays}
+      switching={switching}
+      updatedAt={updatedAt}
     >
       {error && (
         <p role="alert" className="card p-4 text-sm text-[#ff97a2]">
@@ -53,14 +47,16 @@ export default function AdminDashboard() {
       {dash && (
         <>
           <RightNow dash={dash} />
+          <div className={`space-y-5 transition-opacity ${switching ? "opacity-50" : ""}`}>
           <Kpis cur={dash.current} prev={dash.previous} days={dash.days} />
           <ChartsSection dash={dash} />
           <GamesTable dash={dash} />
+          </div>
         </>
       )}
-      {overview && (
-        <div className="space-y-5">
-          <LatestRounds rounds={overview.recent.slice(0, 10)} />
+      {overview && recent && (
+        <div className={`space-y-5 transition-opacity ${switching ? "opacity-50" : ""}`}>
+          <LatestRounds rounds={recent.slice(0, 10)} />
           <TopPlayers players={overview.top_players} />
         </div>
       )}
@@ -129,7 +125,7 @@ function Kpis({ cur, prev, days }: { cur: Totals; prev: Totals; days: number }) 
     },
   ];
   return (
-    <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
       {tiles.map((t) => (
         <div key={t.label} className="card p-4">
           <div className="text-xs text-muted">{t.label}</div>

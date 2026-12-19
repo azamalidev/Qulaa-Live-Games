@@ -7,6 +7,8 @@ export interface GameSettingsProps<C = Record<string, unknown>> {
   config: C;
   /** House edge typed in the form, as a fraction (0.15 = 15%). */
   edge: number;
+  /** Change the House edge field; takes a fraction. */
+  onEdge: (edge: number) => void;
   maxBet: number;
   /** Report changed fields; they are sent with the common ones on save. */
   onChange: (changes: Record<string, unknown>) => void;

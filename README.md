@@ -46,6 +46,14 @@ row in `game_admins` (web game panel only, added by
 `20261218_game_admin_photos.sql` adds player photos to the admin overview.
 `20261219_game_admin_dashboard.sql` adds `game_admin_dashboard` (totals, previous
 period, one row per day, per game) for the admin dashboard.
+`20261219_game_admin_periods.sql` makes `game_admin_overview` count whole days in
+the admin's time zone, so "Today" means since midnight on both admin pages.
+`20261219_game_visibility.sql` adds `game_hidden`: admins show or hide each game
+for players with the switches on `/admin/games`.
+`20261219_game_master_switch.sql` makes the server refuse rounds while the
+"All games" switch is off.
+`20261219_game_stuck_round_fix.sql` stops an abandoned flight from locking its
+player out of the game.
 Admins land on `/admin` after signing in and get their own tabs.
 
 Undo: `supabase/migrations/20261218_games_rollback.sql`.

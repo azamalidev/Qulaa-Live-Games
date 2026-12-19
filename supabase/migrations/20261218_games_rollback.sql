@@ -8,7 +8,7 @@ drop function if exists
   public.game_get(text), public.game_start(text, bigint, text, numeric),
   public.game_check(uuid), public.game_cashout(uuid), public.game_my_history(int),
   public.game_create_launch_code(), public.game_redeem_launch_code(text),
-  public.game_admin_overview(int), public.game_admin_update(text, jsonb),
+  public.game_admin_overview(int), public.game_admin_overview(int, text), public.game_admin_update(text, jsonb),
   public.game_admin_dashboard(int, text),
   public.game_is_admin(),
   public._game_resolve(public.game_rounds), public._game_finish(public.game_rounds, numeric),
@@ -20,3 +20,8 @@ drop table if exists public.game_admins;  -- from 20261218_game_admins.sql
 drop table if exists public.game_launch_codes;
 drop table if exists public.game_rounds;
 drop table if exists public.games;
+
+-- from 20261219_game_visibility.sql (its trigger went with game_rounds)
+drop function if exists public._game_block_hidden(), public.game_hidden_ids(),
+  public.game_admin_set_visible(text, boolean);
+drop table if exists public.game_hidden;

@@ -1,3 +1,5 @@
+import type { SVGProps } from "react";
+
 const PATHS = {
   home: "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20.500c1-4 4.200-5.500 8-5.500s7 1.500 8 5.500",
@@ -11,7 +13,10 @@ const PATHS = {
   rocket: "M12 3c3 2.500 4.500 6 4.500 9.500L15 17H9l-1.500-4.500C7.500 9 9 5.500 12 3zM7.500 12L5 15v4l4-2M16.500 12l2.500 3v4l-4-2M12 11v-1M12 19.500V22",
   sound: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11",
   muted: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5",
+  tools: "M14.500 6.500a4 4 0 0 1 5-3.900l-2.600 2.600 1.900 1.900 2.600-2.600a4 4 0 0 1-5.400 4.700L8.300 16.900a2 2 0 1 1-2.800-2.800l7.700-7.700M4 4l5 5M14.500 14.500L20 20",
   logout: "M14 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h8M10 12h10M16.500 8.500L20 12l-3.500 3.500",
+  eye: "M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  eyeOff: "M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 4l16 16",
 } as const;
 export type IconName = keyof typeof PATHS;
 
@@ -54,9 +59,9 @@ export function Coin({ className = "h-4 w-4" }: { className?: string }) {
 const DRAWN = ["roulette", "lion-tiger", "greedy-cat"];
 
 /** Drawn artwork for games without a picture; a plain token for new ones. */
-export function GameArt({ id, className }: { id: string; className?: string }) {
+export function GameArt({ id, ...svg }: { id: string } & Omit<SVGProps<SVGSVGElement>, "id">) {
   return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden>
+    <svg viewBox="0 0 64 64" aria-hidden {...svg}>
       {!DRAWN.includes(id) && (
         <>
           <circle cx="32" cy="32" r="26" fill="#ffc83d" />

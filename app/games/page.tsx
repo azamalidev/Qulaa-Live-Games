@@ -1,22 +1,43 @@
+"use client";
+
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import GamePicture from "@/components/game/GamePicture";
+import MaintenanceNotice from "@/components/game/MaintenanceNotice";
 import OpenBadge from "@/components/game/OpenBadge";
-import { GAMES, liveGames, type GameMeta } from "@/lib/games/registry";
+import { ALL_GAMES, GAMES, type GameMeta } from "@/lib/games/registry";
+import { useGameStore } from "@/lib/store";
 
 export default function GamesPage() {
-  const [featured] = liveGames();
+  const hidden = useGameStore((s) => s.hiddenGames);
+  const shown = GAMES.filter((g) => !hidden.includes(g.id));
+  const featured = shown.find((g) => g.status === "live");
   // Live games first, then the ones coming soon, each in registry order.
-  const all = [...GAMES].sort(
+  const all = [...shown].sort(
     (a, b) => Number(a.status !== "live") - Number(b.status !== "live")
   );
+
+  if (hidden.includes(ALL_GAMES)) {
+    return (
+      <AppShell>
+        <main className="px-4 py-10 sm:py-16">
+          <MaintenanceNotice />
+        </main>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell>
       <main className="mx-auto max-w-6xl px-4 py-5 sm:py-8">
         {featured && <Featured game={featured} />}
 
-        <h2 className="mb-3 mt-8 text-lg font-semibold">All games</h2>
+        <h2 className={`mb-3 text-lg font-semibold ${featured ? "mt-8" : ""}`}>All games</h2>
+        {all.length === 0 && (
+          <p className="card p-8 text-center text-muted">
+            No games are available right now. Please check back later.
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
           {all.map((g) => (
             <Tile key={g.id} game={g} />

@@ -9,10 +9,87 @@ const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 const field =
   "mt-1 w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-sm text-white outline-none focus:border-gold";
 
+const MAX_EDGE = 0.5; // the limit on public.games.house_edge
+const TARGETS = [1.5, 2, 3, 5, 10];
+
+/**
+ * The house edge, set as "how many of 100 games players win". That number only
+ * means something for a given cash-out point, so the admin picks one. It is
+ * another way to type the same setting: chance of reaching m = (1 - edge) / m.
+ */
+function WinsPer100({ edge, onEdge }: { edge: number; onEdge: (e: number) => void }) {
+  const [target, setTarget] = useState(2);
+  /** What is being typed; null shows the number for the current edge. */
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const least = Math.ceil((1 - MAX_EDGE) * 1000 / target) / 10;
+  const most = Math.floor(1000 / target) / 10;
+  const valid = edge >= 0 && edge <= MAX_EDGE;
+  const wins = Math.round(winChance(target, edge) * 1000) / 10;
+  const typed = Number(draft);
+  const outside = draft !== null && (draft === "" || !(typed >= least && typed <= most));
+
+  function type(text: string) {
+    setDraft(text);
+    const n = Number(text);
+    if (text !== "" && n >= least && n <= most) {
+      onEdge(Math.min(MAX_EDGE, Math.max(0, 1 - (n / 100) * target)));
+    }
+  }
+
+  return (
+    <div>
+      <h3 className="font-semibold">Win probability</h3>
+      <div className="mt-2 grid grid-cols-2 items-end gap-3">
+        <label className="block text-sm">
+          Games won out of 100
+          <input
+            type="number"
+            min={least}
+            max={most}
+            step={1}
+            value={draft ?? (valid ? wins : "")}
+            onChange={(e) => type(e.target.value)}
+            onBlur={() => setDraft(null)}
+            aria-invalid={outside}
+            aria-describedby="wins-note"
+            className={field}
+          />
+        </label>
+        <label className="block text-sm">
+          When cashing out at
+          <select
+            value={target}
+            onChange={(e) => {
+              setTarget(Number(e.target.value));
+              setDraft(null);
+            }}
+            className={field}
+          >
+            {TARGETS.map((m) => (
+              <option key={m} value={m} className="bg-surface">
+                {m}x
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p id="wins-note" className={`mt-2 text-xs ${outside ? "text-[#ff97a2]" : "text-muted"}`}>
+        {outside
+          ? `At ${target}x this can be ${least} to ${most}. More would pay players more than they bet; less would pass the 50% house edge limit.`
+          : valid
+            ? `On average ${wins} of 100 games win and ${Math.round((100 - wins) * 10) / 10} lose. The game keeps ${pct(edge)} of all bets. This also sets the house edge.`
+            : "Enter a house edge from 0 to 50 first."}
+      </p>
+    </div>
+  );
+}
+
 /** Rocket Crash's own admin settings: odds at the chosen edge and risk levels. */
 export default function RocketSettings({
   config,
   edge,
+  onEdge,
   maxBet,
   onChange,
 }: GameSettingsProps<RocketConfig>) {
@@ -25,7 +102,9 @@ export default function RocketSettings({
 
   return (
     <div className="space-y-4">
-      {edge >= 0 && edge <= 0.5 && (
+      <WinsPer100 edge={edge} onEdge={onEdge} />
+
+      {edge >= 0 && edge <= MAX_EDGE && (
         <div>
           <h3 className="font-semibold">Odds at this edge</h3>
           <table className="mt-2 w-full text-sm tabular-nums">

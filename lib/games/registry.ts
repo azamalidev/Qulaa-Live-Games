@@ -63,6 +63,9 @@ export const GAMES: GameMeta[] = [
   },
 ];
 
+/** Stored among the hidden games when an admin turns every game off. */
+export const ALL_GAMES = "all-games";
+
 /** Rounds saved before other games existed carry no game id: they are rocket. */
 export const DEFAULT_GAME = "rocket";
 

@@ -1,12 +1,18 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
+import { isAdminPage } from "@/lib/admin";
 import { sound } from "@/lib/sound";
 import { useGameStore } from "@/lib/store";
 
-/** Keeps sound in step with sign-in, the mute setting and tab visibility. */
+/** Keeps sound in step with sign-in, the mute setting and tab visibility.
+ *  The admin panel is always silent. */
 export default function SoundManager() {
-  const on = useGameStore((s) => s.profile !== null && !s.muted);
+  const pathname = usePathname();
+  const on = useGameStore(
+    (s) => s.profile !== null && !s.muted && !(s.isAdmin && isAdminPage(pathname))
+  );
 
   useEffect(() => {
     const sync = () => sound.setEnabled(on && !document.hidden);

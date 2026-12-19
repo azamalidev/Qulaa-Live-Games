@@ -10,12 +10,17 @@ export default function AdminFrame({
   subtitle,
   days,
   onDays,
+  switching = false,
+  updatedAt,
   children,
 }: {
   title: string;
   subtitle?: string;
   days?: number;
   onDays?: (d: number) => void;
+  /** The numbers for a newly chosen period are still loading. */
+  switching?: boolean;
+  updatedAt?: Date | null;
   children: React.ReactNode;
 }) {
   const isAdmin = useGameStore((s) => s.isAdmin);
@@ -34,6 +39,7 @@ export default function AdminFrame({
                 {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
               </div>
               {days !== undefined && onDays && (
+                <div className="space-y-1.5">
                 <div
                   className="flex gap-1 rounded-xl border border-white/15 bg-black/35 p-1"
                   role="group"
@@ -52,6 +58,10 @@ export default function AdminFrame({
                       {d === 1 ? "Today" : `${d} days`}
                     </button>
                   ))}
+                </div>
+                <p className="text-right text-xs text-muted" aria-live="polite">
+                  {switching || !updatedAt ? "Loading…" : `Updated ${updatedAt.toLocaleTimeString()}`}
+                </p>
                 </div>
               )}
             </div>

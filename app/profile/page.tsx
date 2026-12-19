@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import AdminProfile from "@/components/admin/AdminProfile";
 import AppShell from "@/components/AppShell";
 import { Coin, Icon } from "@/components/Icons";
 import RoundList from "@/components/RoundList";
@@ -12,14 +13,15 @@ import { useGameStore } from "@/lib/store";
 export default function ProfilePage() {
   const router = useRouter();
   const profile = useGameStore((s) => s.profile);
+  const isAdmin = useGameStore((s) => s.isAdmin);
   const signOut = useGameStore((s) => s.signOut);
   const [history, setHistory] = useState<History | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!profile) return;
+    if (!profile || isAdmin) return;
     gameApi.history(30).then(setHistory, (e) => setError(e.message));
-  }, [profile]);
+  }, [profile, isAdmin]);
 
   const name = profile?.displayName || profile?.email || "Player";
   const stats: [string, string][] = history
@@ -38,7 +40,8 @@ export default function ProfilePage() {
 
   return (
     <AppShell>
-      {profile && (
+      {profile && isAdmin && <AdminProfile profile={profile} />}
+      {profile && !isAdmin && (
         <main className="mx-auto grid max-w-6xl gap-4 px-4 py-5 sm:py-8 md:grid-cols-[340px_1fr] md:items-start">
           <div className="space-y-4">
             <section className="card p-5">

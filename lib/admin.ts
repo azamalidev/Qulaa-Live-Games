@@ -67,10 +67,16 @@ export interface TopPlayer {
 }
 
 export interface Overview {
+  /** First day counted; missing until the 20261219_game_admin_periods migration runs. */
+  from?: string;
   games: AdminGame[];
   recent: RecentRound[];
   top_players: TopPlayer[];
 }
+
+/** Pages an admin sees in the admin layout: side bar, no game music. */
+export const isAdminPage = (pathname: string) =>
+  pathname === "/profile" || pathname === "/admin" || pathname.startsWith("/admin/");
 
 export const PERIODS = [1, 7, 30, 90];
 
@@ -84,11 +90,13 @@ const num = <T extends object>(o: T): T =>
     ])
   ) as T;
 
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
 export const adminApi = {
   isAdmin: async () => (await rpc<boolean>("game_is_admin")) === true,
 
   dashboard: async (days: number): Promise<Dashboard> => {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const tz = timeZone();
     const d = await rpc<Dashboard>("game_admin_dashboard", { p_days: days, p_tz: tz });
     return {
       ...d,
@@ -100,5 +108,17 @@ export const adminApi = {
     };
   },
 
-  overview: (days: number) => rpc<Overview>("game_admin_overview", { p_days: days }),
+  /** Show or hide a game for players; returns the hidden games. */
+  setVisible: (game: string, visible: boolean) =>
+    rpc<string[]>("game_admin_set_visible", { p_game: game, p_visible: visible }),
+
+  overview: async (days: number): Promise<Overview> => {
+    try {
+      return await rpc<Overview>("game_admin_overview", { p_days: days, p_tz: timeZone() });
+    } catch (e) {
+      // Before the migration the function has no p_tz and counts back in hours.
+      if (!/could not find the function/i.test((e as Error).message)) throw e;
+      return rpc<Overview>("game_admin_overview", { p_days: days });
+    }
+  },
 };

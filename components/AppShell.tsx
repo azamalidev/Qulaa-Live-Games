@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ALL_GAMES } from "@/lib/games/registry";
 import { useGameStore } from "@/lib/store";
+import { isAdminPage } from "@/lib/admin";
 import { fmt } from "@/lib/format";
+import AdminShell from "./admin/AdminShell";
 import AuthGuard from "./AuthGuard";
 import Logo from "./Logo";
 import { Coin, Icon, type IconName } from "./Icons";
@@ -16,7 +19,7 @@ const PLAYER_NAV: NavItem[] = [
   { href: "/profile", label: "Profile", icon: "user" },
 ];
 
-/** Admins get their own panel: dashboard, game management and profile. */
+/** Tabs for an admin looking at a game; their own pages use AdminShell. */
 const ADMIN_NAV: NavItem[] = [
   { href: "/admin", label: "Dashboard", icon: "chart" },
   { href: "/admin/games", label: "Games", icon: "grid" },
@@ -37,11 +40,24 @@ export default function AppShell({
   const pathname = usePathname();
   const balance = useGameStore((s) => s.profile?.totalCoins ?? 0);
   const isAdmin = useGameStore((s) => s.isAdmin);
+  const hidden = useGameStore((s) => s.hiddenGames);
   // Hold the tabs back until we know which set to show, so they never flicker.
-  const nav = isAdmin === null ? [] : isAdmin ? ADMIN_NAV : PLAYER_NAV;
+  const inRound = useGameStore((s) => s.inRound);
+  const paused = hidden.includes(ALL_GAMES);
+  const playable = (n: NavItem) =>
+    !n.href.startsWith("/games/") || !(paused || hidden.some((id) => n.href === `/games/${id}`));
+  const nav = isAdmin === null ? [] : isAdmin ? ADMIN_NAV : PLAYER_NAV.filter(playable);
   const home = isAdmin ? "/admin" : "/games";
   const muted = useGameStore((s) => s.muted);
   const toggleMuted = useGameStore((s) => s.toggleMuted);
+
+  if (isAdmin && isAdminPage(pathname)) {
+    return (
+      <AuthGuard>
+        <AdminShell>{children}</AdminShell>
+      </AuthGuard>
+    );
+  }
 
   return (
     <AuthGuard>
@@ -98,6 +114,13 @@ export default function AppShell({
           </div>
         </div>
       </header>
+
+      {/* Game pages show the full notice themselves, except during a round. */}
+      {paused && (inRound || !pathname.startsWith("/games")) && (
+        <p role="status" className="bg-gold px-4 py-2.5 text-center text-sm font-semibold text-bg">
+          Games are under maintenance. New rounds are paused; please check back soon.
+        </p>
+      )}
 
       {children}
 

@@ -20,6 +20,8 @@ export interface GameStats {
 export type AdminGame = GameSettings & { updated_at: string; stats: GameStats };
 
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
+/** 0.1525 as "15.25", the form the House edge field uses. */
+const toPercent = (n: number) => String(Math.round(n * 10000) / 100);
 const field =
   "mt-1.5 w-full rounded-xl border border-white/15 bg-black/35 px-4 py-2.5 outline-none focus:border-gold";
 
@@ -27,10 +29,15 @@ const field =
 export default function GamePanel({
   game,
   days,
+  from,
+  switching = false,
   onSaved,
 }: {
   game: AdminGame;
   days: number;
+  /** First day counted, YYYY-MM-DD; without it the period is counted in hours. */
+  from?: string;
+  switching?: boolean;
   onSaved: () => void;
 }) {
   const s = game.stats;
@@ -40,7 +47,7 @@ export default function GamePanel({
   const Own = GAME_SETTINGS[game.id];
 
   const [enabled, setEnabled] = useState(game.is_enabled);
-  const [edge, setEdge] = useState(String(Math.round(Number(game.house_edge) * 1000) / 10));
+  const [edge, setEdge] = useState(toPercent(Number(game.house_edge)));
   const [minBet, setMinBet] = useState(String(game.min_bet));
   const [maxBet, setMaxBet] = useState(String(game.max_bet));
   const [own, setOwn] = useState<Record<string, unknown>>({});
@@ -101,7 +108,9 @@ export default function GamePanel({
         </span>
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <dl
+        className={`mt-4 grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-4 ${switching ? "opacity-50" : ""}`}
+      >
         {tiles.map(([label, value, tone, coin]) => (
           <div key={label} className="rounded-xl border border-white/10 bg-black/25 p-3">
             <dt className="text-xs text-muted">{label}</dt>
@@ -113,7 +122,7 @@ export default function GamePanel({
         ))}
       </dl>
       <p className="mt-2 text-xs text-muted">
-        Last {days === 1 ? "24 hours" : `${days} days`}. Over few rounds the actual
+        {days > 1 ? `Last ${days} days` : from ? "Today" : "Last 24 hours"}. Over few rounds the actual
         payout rate swings a lot; it moves towards {pct(1 - Number(game.house_edge))}
         {" "}as rounds add up.
       </p>
@@ -178,6 +187,7 @@ export default function GamePanel({
           <Own
             config={game.config}
             edge={edgeNum}
+            onEdge={(e) => setEdge(toPercent(e))}
             maxBet={Number(maxBet)}
             onChange={(changes) => setOwn((o) => ({ ...o, ...changes }))}
           />
