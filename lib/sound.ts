@@ -24,6 +24,8 @@ interface Engine {
   tone: OscillatorNode;
   filter: BiquadFilterNode;
   gain: GainNode;
+  /** The player's own flight: full volume, and the drums join in. */
+  own: boolean;
 }
 
 let ctx: AudioContext | null = null;
@@ -138,14 +140,14 @@ function schedule() {
     if (step % 2 === 0) {
       const i = ARP[(step / 2) % ARP.length];
       const n = i === 3 ? chord[0] + 12 : chord[i];
-      const volume = engine ? 0.09 : 0.06;
+      const volume = engine?.own ? 0.09 : 0.06;
       note(music, "triangle", hz(n + 12), at, 0.25, volume);
       note(echo, "triangle", hz(n + 12), at, 0.2, volume * 0.5);
     }
     if (beat % 8 === 0) {
-      note(music, "sine", 120, at, 0.22, engine ? 0.5 : 0.22, { slideTo: 42 });
+      note(music, "sine", 120, at, 0.22, engine?.own ? 0.5 : 0.22, { slideTo: 42 });
     }
-    if (engine && beat % 4 === 2) {
+    if (engine?.own && beat % 4 === 2) {
       noiseHit(music, "highpass", 7000, 9000, at, 0.05, 0.1);
     }
     step = (step + 1) % LOOP_STEPS;
@@ -173,8 +175,9 @@ export const sound = {
     apply();
   },
 
-  /** Call every frame of a flight; the pitch climbs with the multiplier. */
-  engine(mult: number) {
+  /** Call every frame of a flight; the pitch climbs with the multiplier.
+   *  Flights the player has no bet in are only heard softly. */
+  engine(mult: number, own = true) {
     if (!running()) return;
     const c = ctx!;
     if (!engine) {
@@ -190,13 +193,13 @@ export const sound = {
       filter.frequency.value = 300;
       const gain = c.createGain();
       gain.gain.setValueAtTime(0, c.currentTime);
-      gain.gain.linearRampToValueAtTime(0.4, c.currentTime + 0.25);
+      gain.gain.linearRampToValueAtTime(own ? 0.4 : 0.1, c.currentTime + 0.25);
       noise.connect(filter);
       tone.connect(toneGain).connect(filter);
       filter.connect(gain).connect(effects);
       noise.start();
       tone.start();
-      engine = { noise, tone, filter, gain };
+      engine = { noise, tone, filter, gain, own };
     }
     const climb = Math.min(Math.log(mult), 5);
     engine.filter.frequency.setTargetAtTime(350 + climb * 450, c.currentTime, 0.1);

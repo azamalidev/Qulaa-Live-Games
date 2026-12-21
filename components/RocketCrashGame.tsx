@@ -17,8 +17,11 @@ import {
 import { ALL_GAMES } from "@/lib/games/registry";
 import { sound } from "@/lib/sound";
 import { useGameStore } from "@/lib/store";
+import { COUNTDOWN_MS, useDemoFlights } from "@/lib/useDemoFlights";
+import ActivityTicker from "./game/ActivityTicker";
 import BetControls from "./game/BetControls";
 import DockButton from "./game/DockButton";
+import OnlineBadge from "./game/OnlineBadge";
 import { Coin } from "./Icons";
 import RocketStage, { type Flight, type Phase } from "./RocketStage";
 import RoundList from "./RoundList";
@@ -236,6 +239,7 @@ export default function RocketCrashGame() {
 
     setError("");
     setBusy(true);
+    setPhase("idle"); // clears the last result; the demo has covered it
     const sentAt = Date.now();
     try {
       const reply = await rocketApi.start(bet, risk, auto);
@@ -265,6 +269,16 @@ export default function RocketCrashGame() {
   const canCashOut = phase === "flying" && floor2(mult) >= MIN_CASHOUT && !busy;
   const closed = (settings !== null && !settings.is_enabled) || unavailable;
   const edge = settings?.house_edge ?? 0;
+
+  // Between the player's own rounds the rocket keeps flying as a demo.
+  const demo = useDemoFlights(
+    settings !== null && !closed && !running && !coolingDown,
+    flight,
+    settings && level
+      ? { pace: level.pace, max: level.max, houseEdge: edge, ignitionMs: settings.config.ignition_ms }
+      : null
+  );
+  const demoFlying = demo !== null && demo.phase !== "countdown";
 
   // The details panel describes the auto cash-out target, or 2x when it is off.
   const goal = autoOn
@@ -316,14 +330,42 @@ export default function RocketCrashGame() {
             }`}
           >
             <RocketStage flight={flight} />
+            <ActivityTicker game={ROCKET_ID} />
+            <OnlineBadge game={ROCKET_ID} />
             <div
-              className="pointer-events-none absolute left-[20%] top-[9%]"
-              aria-live={flying ? "off" : "polite"}
+              className="pointer-events-none absolute inset-x-0 top-[26%] flex flex-col items-center px-4 text-center drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]"
+              aria-live={flying || demo ? "off" : "polite"}
             >
-              {phase === "idle" ? (
-                <p className="text-lg font-semibold md:text-2xl">
-                  Ready for launch
-                </p>
+              {demoFlying ? (
+                <>
+                  <p
+                    className={`text-4xl font-bold tabular-nums md:text-6xl ${
+                      demo.phase === "crashed" ? "text-loss" : "text-white"
+                    }`}
+                  >
+                    {floor2(demo.mult).toFixed(2)}x
+                  </p>
+                  {demo.phase === "crashed" && (
+                    <p className="text-sm font-medium text-muted md:text-lg">Crashed</p>
+                  )}
+                </>
+              ) : demo || phase === "idle" ? (
+                <>
+                  <p className="text-lg font-semibold md:text-2xl">Ready for launch</p>
+                  {demo && (
+                    <>
+                      <p className="text-sm font-medium tabular-nums text-muted md:text-lg">
+                        Next flight in {Math.ceil(demo.left / 1000)}s
+                      </p>
+                      <div className="mt-2 h-1.5 w-44 overflow-hidden rounded-full bg-white/15 md:w-60">
+                        <div
+                          className="h-full origin-left rounded-full bg-loss"
+                          style={{ transform: `scaleX(${demo.left / COUNTDOWN_MS})` }}
+                        />
+                      </div>
+                    </>
+                  )}
+                </>
               ) : (
                 <p
                   className={`text-4xl font-bold tabular-nums md:text-6xl ${
@@ -342,10 +384,10 @@ export default function RocketCrashGame() {
                   Engines on
                 </p>
               )}
-              {phase === "crashed" && (
+              {!demo && phase === "crashed" && (
                 <p className="text-sm font-medium md:text-lg">Crashed</p>
               )}
-              {phase === "won" && (
+              {!demo && phase === "won" && (
                 <p className="flex items-center justify-center gap-1.5 text-sm font-medium md:text-lg">
                   Paid out <Coin className="h-4 w-4 md:h-5 md:w-5" /> {fmt(payout)}
                 </p>
@@ -553,6 +595,10 @@ function Rules({ settings }: { settings: RocketSettings }) {
         Set your bet and press Play. Cash out while the rocket is flying to win
         your bet times the multiplier. If it crashes first, you lose the bet.
         Bets and winnings use your Qulaa Live coins.
+      </p>
+      <p>
+        Between your rounds the rocket flies by itself. Nobody has a bet in those
+        flights; your own round starts when you press Play.
       </p>
       <p>
         Risk sets the speed and the top multiplier:{" "}

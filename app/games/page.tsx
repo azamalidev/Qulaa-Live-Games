@@ -38,7 +38,7 @@ export default function GamesPage() {
             No games are available right now. Please check back later.
           </p>
         )}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5">
           {all.map((g) => (
             <Tile key={g.id} game={g} />
           ))}

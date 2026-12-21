@@ -54,6 +54,10 @@ for players with the switches on `/admin/games`.
 "All games" switch is off.
 `20261219_game_stuck_round_fix.sql` stops an abandoned flight from locking its
 player out of the game.
+`20261221_game_activity.sql` adds `game_activity`: real rounds and latest wins
+shown on a game (private accounts are never named).
+`20261221_game_players.sql` adds `game_players`: how many people played a game
+recently and the latest three (private accounts are counted, never named).
 Admins land on `/admin` after signing in and get their own tabs.
 
 Undo: `supabase/migrations/20261218_games_rollback.sql`.

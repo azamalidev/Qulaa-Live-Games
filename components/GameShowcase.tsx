@@ -3,7 +3,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { fmt } from "@/lib/format";
 import { GAMES } from "@/lib/games/registry";
-import { GameArt } from "./Icons";
 
 /**
  * The login page's side panel: a looping demo that plays a short round of each
@@ -199,76 +198,6 @@ function Cards({ t }: { t: number }) {
   );
 }
 
-const FOODS = [
-  // fish, apple, drumstick, carrot, cheese, grapes
-  <g key="fish">
-    <path d="M-20 0C-10-15 10-13 15 0 10 13-10 15-20 0z" fill="#4aa8ff" />
-    <path d="M12 0L26-11v22z" fill="#2478d6" />
-    <circle cx="-9" cy="-3" r="2.500" fill="#12243f" />
-  </g>,
-  <g key="apple">
-    <path d="M0-9c7-6 19-3 18 9-1 11-9 19-18 15-9 4-17-4-18-15-1-12 11-15 18-9z" fill="#e0283f" />
-    <path d="M0-9c0-6 2-9 6-12" stroke="#6b3b12" strokeWidth="3.500" fill="none" strokeLinecap="round" />
-  </g>,
-  <g key="meat" transform="rotate(40)">
-    <path d="M-3 6h6v15h-6z" fill="#fff1e4" />
-    <circle cx="-4" cy="22" r="4.500" fill="#fff1e4" />
-    <circle cx="4" cy="22" r="4.500" fill="#fff1e4" />
-    <ellipse cy="-6" rx="14" ry="17" fill="#b5581c" />
-  </g>,
-  <g key="carrot" transform="rotate(35)">
-    <path d="M-9-10H9L0 24z" fill="#ff8a3d" />
-    <path d="M0-10v-13M-3-10l-7-10M3-10l7-10" stroke="#3ba64a" strokeWidth="4" strokeLinecap="round" />
-  </g>,
-  <g key="cheese">
-    <path d="M-22 4L16-14 22 4z" fill="#ffe08a" />
-    <path d="M-22 4h44v13h-44z" fill="#ffc83d" />
-    <circle cx="-6" cy="11" r="3.500" fill="#d9951a" />
-    <circle cx="10" cy="9" r="2.500" fill="#d9951a" />
-  </g>,
-  <g key="grapes" fill="#9a5cf0">
-    <path d="M0-12v-11" stroke="#3ba64a" strokeWidth="4" strokeLinecap="round" />
-    {[[-11, -8], [0, -8], [11, -8], [-6, 2], [6, 2], [0, 12]].map(([x, y]) => (
-      <circle key={`${x}${y}`} cx={x} cy={y} r="7" />
-    ))}
-  </g>,
-];
-
-function Cat({ t }: { t: number }) {
-  const picked = Math.floor(18 * easeOut(span(t, 0, WIN_AT - 0.3)) + 1e-6) % FOODS.length;
-  const eat = span(t, WIN_AT, 0.5); // the fish jumps into the cat's mouth
-  const size = 136 + (t > WIN_AT + 0.4 ? Math.sin(t * 14) * 4 : 0);
-  return (
-    <g transform="translate(195 232) scale(.9)">
-      <GameArt id="greedy-cat" x={r2(-size / 2)} y={r2(-size / 2)} width={r2(size)} height={r2(size)} />
-      {FOODS.map((food, i) => {
-        const a = ((i * 60 - 90) * Math.PI) / 180;
-        const x = r2(Math.cos(a) * 138);
-        const y = r2(Math.sin(a) * 138);
-        const on = i === picked;
-        const p = i === 0 ? eat : 0;
-        return (
-          <g key={i}>
-            <circle
-              cx={x}
-              cy={y}
-              r={on ? 41 : 37}
-              fill={on ? "#fff" : "#d5ecf5"}
-              stroke={on ? "#ffc83d" : "#1c6c8c"}
-              strokeWidth={on ? 7 : 3}
-            />
-            {p < 1 && (
-              <g transform={`translate(${r2(lerp(x, 0, p))} ${r2(lerp(y, 26, p))}) scale(${r2(1 - p * 0.5)})`}>
-                {food}
-              </g>
-            )}
-          </g>
-        );
-      })}
-    </g>
-  );
-}
-
 const SCENES: Record<string, Scene> = {
   rocket: {
     background: "#25155a",
@@ -293,14 +222,6 @@ const SCENES: Record<string, Scene> = {
     at: { x: 400, y: 215 },
     result: (t) => (t < WIN_AT ? "" : "Lion wins"),
     draw: (t) => <Cards t={t} />,
-  },
-  "greedy-cat": {
-    background: "#0b3f58",
-    start: 1270,
-    prize: 250,
-    at: { x: 400, y: 215 },
-    result: (t) => (t < WIN_AT ? "" : "Fish!"),
-    draw: (t) => <Cat t={t} />,
   },
 };
 

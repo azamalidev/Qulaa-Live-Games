@@ -54,13 +54,6 @@ export const GAMES: GameMeta[] = [
     status: "soon",
     tile: "from-[#5b2bd0] to-[#1f0d56]",
   },
-  {
-    id: "greedy-cat",
-    name: "Greedy Cat",
-    tagline: "Guess the cat's next meal.",
-    status: "soon",
-    tile: "from-[#0f6f86] to-[#0c2350]",
-  },
 ];
 
 /** Stored among the hidden games when an admin turns every game off. */

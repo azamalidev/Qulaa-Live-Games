@@ -68,7 +68,7 @@ export default function GameCards({
       </button>
 
       <div
-        className={`grid grid-cols-2 gap-3 transition-opacity sm:gap-5 xl:grid-cols-4 ${allOn ? "" : "opacity-50"}`}
+        className={`grid grid-cols-2 gap-3 transition-opacity sm:gap-5 lg:grid-cols-3 ${allOn ? "" : "opacity-50"}`}
       >
         {GAMES.map((g) => {
           const row = games.find((x) => x.id === g.id);

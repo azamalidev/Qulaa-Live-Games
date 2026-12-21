@@ -56,7 +56,7 @@ export function Coin({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
-const DRAWN = ["roulette", "lion-tiger", "greedy-cat"];
+const DRAWN = ["roulette", "lion-tiger"];
 
 /** Drawn artwork for games without a picture; a plain token for new ones. */
 export function GameArt({ id, ...svg }: { id: string } & Omit<SVGProps<SVGSVGElement>, "id">) {
@@ -100,25 +100,6 @@ export function GameArt({ id, ...svg }: { id: string } & Omit<SVGProps<SVGSVGEle
               fill="#3d1d82"
             />
           </g>
-        </>
-      )}
-      {id === "greedy-cat" && (
-        <>
-          <path
-            d="M11 10l13 8h16l13-8 2 24c0 13-10 21-23 21S9 47 9 34z"
-            fill="#ff8a3d"
-          />
-          <path d="M15 17l6 4-6 5zM49 17l-6 4 6 5z" fill="#ffd0ae" />
-          <ellipse cx="32" cy="43" rx="13" ry="9" fill="#fff1e4" />
-          <circle cx="22" cy="32" r="3.500" fill="#2b1440" />
-          <circle cx="42" cy="32" r="3.500" fill="#2b1440" />
-          <path
-            d="M29 38h6l-3 3zM25 44c3 4 11 4 14 0"
-            fill="#e5344a"
-            stroke="#2b1440"
-            strokeWidth="1.500"
-            strokeLinejoin="round"
-          />
         </>
       )}
     </svg>
