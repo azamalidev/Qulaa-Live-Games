@@ -58,6 +58,8 @@ player out of the game.
 shown on a game (private accounts are never named).
 `20261221_game_players.sql` adds `game_players`: how many people played a game
 recently and the latest three (private accounts are counted, never named).
+`20261221_game_admin_pages.sql` adds `game_admin_rounds` and `game_admin_players`:
+pages of 10 for the lists on the admin dashboard.
 Admins land on `/admin` after signing in and get their own tabs.
 
 Undo: `supabase/migrations/20261218_games_rollback.sql`.

@@ -1,15 +1,29 @@
+"use client";
+
 import Avatar from "@/components/Avatar";
 import { Coin } from "@/components/Icons";
-import type { RecentRound, TopPlayer } from "@/lib/admin";
+import { adminApi, type RecentRound, type TopPlayer } from "@/lib/admin";
 import { fmt } from "@/lib/format";
 import { describeRound, getGame } from "@/lib/games/registry";
+import { usePages } from "@/lib/usePages";
+import Pager from "./Pager";
 
-/** Latest finished rounds from every game. */
-export function LatestRounds({ rounds }: { rounds: RecentRound[] }) {
+interface ListProps<T> {
+  days: number;
+  /** Changes when the dashboard loads new data; the page then loads again. */
+  refresh: unknown;
+  /** Shown while the server has no pages for this list yet. */
+  fallback: T[];
+}
+
+/** Finished rounds from every game in the chosen period, newest first. */
+export function LatestRounds({ days, refresh, fallback }: ListProps<RecentRound>) {
+  const list = usePages(adminApi.rounds, days, refresh, fallback);
+  const rounds = list.rows;
   return (
     <section className="card overflow-hidden">
       <h2 className="p-5 pb-3 font-semibold">Latest rounds</h2>
-      <div className="overflow-x-auto">
+      <div className={`overflow-x-auto transition-opacity ${list.busy ? "opacity-60" : ""}`}>
         <table className="w-full min-w-[760px] text-sm">
           <thead className="text-left text-xs text-muted">
             <tr>
@@ -68,17 +82,29 @@ export function LatestRounds({ rounds }: { rounds: RecentRound[] }) {
         </table>
         {rounds.length === 0 && <p className="p-5 text-sm text-muted">No rounds yet.</p>}
       </div>
+      {list.error && (
+        <p role="alert" className="px-5 pb-3 text-sm text-[#ff97a2]">
+          {list.error}
+        </p>
+      )}
+      <Pager label="Latest rounds" page={list.page} total={list.total} onPage={list.setPage} />
     </section>
   );
 }
 
 /** Players with the biggest net gain in the chosen period. */
-export function TopPlayers({ players }: { players: TopPlayer[] }) {
+export function TopPlayers({ days, refresh, fallback }: ListProps<TopPlayer>) {
+  const list = usePages(adminApi.players, days, refresh, fallback);
+  const players = list.rows;
   return (
-    <section className="card p-5">
-      <h2 className="font-semibold">Players with the biggest gains</h2>
-      <p className="mb-2 text-xs text-muted">Net coins, chosen period</p>
-      <ul className="divide-y divide-white/10 text-sm">
+    <section className="card overflow-hidden">
+      <h2 className="px-5 pt-5 font-semibold">Players with the biggest gains</h2>
+      <p className="mb-2 px-5 text-xs text-muted">Net coins, chosen period</p>
+      <ul
+        className={`divide-y divide-white/10 px-5 pb-3 text-sm transition-opacity ${
+          list.busy ? "opacity-60" : ""
+        }`}
+      >
         {players.map((p) => (
           <li key={p.user_id} className="flex items-center gap-3 py-2">
             <Avatar src={p.player_photo} name={p.player} />
@@ -101,7 +127,13 @@ export function TopPlayers({ players }: { players: TopPlayer[] }) {
           </li>
         ))}
       </ul>
-      {players.length === 0 && <p className="py-4 text-sm text-muted">No players yet.</p>}
+      {players.length === 0 && <p className="px-5 pb-5 text-sm text-muted">No players yet.</p>}
+      {list.error && (
+        <p role="alert" className="px-5 pb-3 text-sm text-[#ff97a2]">
+          {list.error}
+        </p>
+      )}
+      <Pager label="Players" page={list.page} total={list.total} onPage={list.setPage} />
     </section>
   );
 }

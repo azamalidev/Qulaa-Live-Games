@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import AdminFrame from "@/components/admin/AdminFrame";
 import { BarChart, CHART, Legend, LineChart, dayLabel } from "@/components/admin/Charts";
+import Pager, { PAGE_SIZE } from "@/components/admin/Pager";
 import { LatestRounds, TopPlayers } from "@/components/admin/RoundsAndPlayers";
 import { Coin } from "@/components/Icons";
 import { adminApi, type Dashboard, type Totals } from "@/lib/admin";
@@ -56,8 +57,8 @@ export default function AdminDashboard() {
       )}
       {overview && recent && (
         <div className={`space-y-5 transition-opacity ${switching ? "opacity-50" : ""}`}>
-          <LatestRounds rounds={recent.slice(0, 10)} />
-          <TopPlayers players={overview.top_players} />
+          <LatestRounds days={days} refresh={updatedAt} fallback={recent} />
+          <TopPlayers days={days} refresh={updatedAt} fallback={overview.top_players} />
         </div>
       )}
     </AdminFrame>
@@ -145,6 +146,9 @@ function Kpis({ cur, prev, days }: { cur: Totals; prev: Totals; days: number }) 
 function ChartsSection({ dash }: { dash: Dashboard }) {
   const [table, setTable] = useState(false);
   const daily = dash.daily;
+  const [dayPage, setDayPage] = useState(0);
+  // A shorter period may have fewer pages than the one before.
+  const page = Math.min(dayPage, Math.max(0, Math.ceil(daily.length / PAGE_SIZE) - 1));
   const days = daily.map((d) => d.day);
   const profit = daily.map(profitOf);
   const range = `${dayLabel(dash.from)} – ${dayLabel(dash.to)}`;
@@ -165,7 +169,8 @@ function ChartsSection({ dash }: { dash: Dashboard }) {
       </div>
 
       {table ? (
-        <div className="card overflow-x-auto">
+        <div className="card overflow-hidden">
+          <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm tabular-nums">
             <thead className="text-left text-xs text-muted">
               <tr>
@@ -177,7 +182,7 @@ function ChartsSection({ dash }: { dash: Dashboard }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/10">
-              {[...daily].reverse().map((d) => (
+              {[...daily].reverse().slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((d) => (
                 <tr key={d.day}>
                   <td className="px-5 py-2 text-muted">{dayLabel(d.day, true)}</td>
                   <td className="px-5 py-2">{fmt(d.rounds)}</td>
@@ -191,6 +196,8 @@ function ChartsSection({ dash }: { dash: Dashboard }) {
               ))}
             </tbody>
           </table>
+          </div>
+          <Pager label="Days" page={page} total={daily.length} onPage={setDayPage} />
         </div>
       ) : (
         <>
@@ -257,6 +264,8 @@ function ChartsSection({ dash }: { dash: Dashboard }) {
 }
 
 function GamesTable({ dash }: { dash: Dashboard }) {
+  const [gamePage, setGamePage] = useState(0);
+  const page = Math.min(gamePage, Math.max(0, Math.ceil(dash.by_game.length / PAGE_SIZE) - 1));
   return (
     <section className="card overflow-hidden">
       <div className="flex items-center justify-between p-5 pb-3">
@@ -279,7 +288,7 @@ function GamesTable({ dash }: { dash: Dashboard }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-white/10">
-            {dash.by_game.map((g) => {
+            {dash.by_game.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((g) => {
               const profit = profitOf(g);
               return (
                 <tr key={g.id}>
@@ -312,6 +321,7 @@ function GamesTable({ dash }: { dash: Dashboard }) {
           </tbody>
         </table>
       </div>
+      <Pager label="Games" page={page} total={dash.by_game.length} onPage={setGamePage} />
     </section>
   );
 }

@@ -74,6 +74,12 @@ export interface Overview {
   top_players: TopPlayer[];
 }
 
+/** One page of a longer list. */
+export interface Page<T> {
+  total: number;
+  rows: T[];
+}
+
 /** Pages an admin sees in the admin layout: side bar, no game music. */
 export const isAdminPage = (pathname: string) =>
   pathname === "/profile" || pathname === "/admin" || pathname.startsWith("/admin/");
@@ -92,7 +98,23 @@ const num = <T extends object>(o: T): T =>
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
+/** A page of a list, or null while the database lacks the function. */
+const pageOf =
+  <T,>(fn: string) =>
+  async (days: number, page: number, size: number): Promise<Page<T> | null> => {
+    try {
+      const d = await rpc<Page<T>>(fn, { p_days: days, p_tz: timeZone(), p_page: page, p_size: size });
+      return { total: Number(d.total), rows: d.rows };
+    } catch (e) {
+      if (/could not find the function/i.test((e as Error).message)) return null;
+      throw e;
+    }
+  };
+
 export const adminApi = {
+  rounds: pageOf<RecentRound>("game_admin_rounds"),
+  players: pageOf<TopPlayer>("game_admin_players"),
+
   isAdmin: async () => (await rpc<boolean>("game_is_admin")) === true,
 
   dashboard: async (days: number): Promise<Dashboard> => {
